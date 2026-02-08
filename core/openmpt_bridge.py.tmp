@@ -1,0 +1,105 @@
+﻿# core\openmpt_bridge.py
+from pathlib import Path
+import json
+from core.libopenmpt_wrapper import Module
+from core.envelope_utils import eval_envelope
+
+
+NOTE_NAMES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
+
+def note_to_string(note):
+    # note: int from OpenMPT (0 = empty)
+    if note is None or note == 0:
+        return None
+    # Some libs use 1..n with C-0=1. Fallback: if >0 and <=120 use mapping:
+    if 1 <= note <= 120:
+        octave = (note - 1) // 12
+        name = NOTE_NAMES[(note - 1) % 12]
+        return f"{name}{octave}"
+    # Otherwise return RAW_###
+    return f"RAW_{note}"
+
+
+def parse_it_with_openmpt(path: str):
+    data = Path(path).read_bytes()
+    mod = Module(data)
+
+    # --- meta ---
+    num_patterns = mod.get_num_patterns()
+    num_channels = mod.get_num_channels()
+
+    # --- samples ---
+    num_samples = mod.get_num_samples()
+    samples = []
+    for i in range(num_samples):
+        nm = mod.get_sample_name(i)
+        samples.append({
+            "idx": i,
+            "name": nm or f"sample_{i}"
+        })
+
+    # --- instruments ---
+    num_instr = mod.get_num_instruments()
+    instruments = []
+
+    for i in range(num_instr):
+        nm = mod.get_instrument_name(i)
+
+        instruments.append({
+            "idx": i,
+            "name": nm or f"inst_{i}",
+            "envelopes": None
+        })
+
+
+    # --- events ---
+    events = []
+    for pat in range(num_patterns):
+        rows = mod.get_pattern_num_rows(pat)
+        for row in range(rows):
+            for ch in range(num_channels):
+                ce = mod.get_pattern_row_channel(pat, row, ch)
+                if ce.note == 0 and ce.instrument == 0 and ce.volume == 0 and ce.command == 0 and ce.param == 0:
+                    continue
+
+                events.append({
+                    "pattern": pat,
+                    "row": row,
+                    "channel": ch,
+                    "note": note_to_string(ce.note),
+                    "note_value": ce.note,
+                    "instrument": ce.instrument,
+                    "sample": ce.instrument,   # IT formátumnál ugyanaz!
+                    "volume": ce.volume,
+                    "effect": ce.command,
+                    "param": ce.param
+                })
+
+    return {
+        "name": Path(path).stem,
+        "path": str(Path(path)),
+        "format": "it",
+
+        "samples": samples,
+        "instruments": instruments,
+
+        "patterns": num_patterns,
+        "channels": num_channels,
+
+        "events_count": len(events),
+        "events": events
+    }
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) < 2:
+        print("Használat: python openmpt_bridge.py file.it")
+        exit(1)
+
+    res = parse_it_with_openmpt(sys.argv[1])
+    outpath = Path(sys.argv[1]).with_suffix(".openmpt.json")
+    with open(outpath, "w", encoding="utf8") as f:
+        json.dump(res, f, indent=2, ensure_ascii=False)
+
+    print("Kész:", outpath)

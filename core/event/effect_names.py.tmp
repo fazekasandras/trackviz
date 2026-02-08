@@ -1,0 +1,49 @@
+﻿# core/event/effect_names.py
+
+EFFECT_NAMES = {
+    0x0: "Arpeggio",
+    0x1: "Portamento Up",
+    0x2: "Portamento Down",
+    0x3: "Tone Portamento",
+    0x4: "Vibrato",
+    0x5: "Tone Porta + Vol Slide",
+    0x6: "Vibrato + Vol Slide",
+    0x7: "Tremolo",
+    0x8: "Set Panning",
+    0x9: "Sample Offset",
+    0xA: "Volume Slide",
+    0xB: "Position Jump",
+    0xC: "Set Volume",
+    0xD: "Pattern Break",
+    0xE: "Extended",
+    0xF: "Set Speed / BPM",
+}
+
+EXTENDED_EFFECTS = {
+    0x1: "Fine Porta Up",
+    0x2: "Fine Porta Down",
+    0x8: "Set Panning",
+    0x9: "Retrigger Note",
+    0xA: "Fine Vol Slide Up",
+    0xB: "Fine Vol Slide Down",
+    0xC: "Note Cut",
+    0xD: "Note Delay",
+    0xE: "Pattern Delay",
+}
+def format_effect(effect: int, param: int) -> str:
+    if effect is None:
+        return "—"
+
+    name = EFFECT_NAMES.get(effect)
+
+    if effect == 0xE:  # extended
+        sub = (param >> 4) & 0xF
+        sub_name = EXTENDED_EFFECTS.get(sub)
+        if sub_name:
+            return f"{sub_name} ({param:02X})"
+        return f"Extended RAW_{param}"
+
+    if name:
+        return f"{name} ({param:02X})"
+
+    return f"RAW_{effect * 16 + param}"

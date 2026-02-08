@@ -1,0 +1,8 @@
+﻿# gui/selection/element_selection.py
+from dataclasses import dataclass
+from core.event.selection_key import EventKey
+
+
+@dataclass(frozen=True)
+class EventSelection:
+    key: EventKey

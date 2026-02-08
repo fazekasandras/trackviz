@@ -1,0 +1,217 @@
+﻿# core/track_loader.py
+
+from pathlib import Path
+from typing import Optional
+from core.event.humanize import humanize_event
+
+
+from core.track_model import (
+    TrackModel,
+    TrackMerger,
+    Instrument,
+    Sample,
+    Pattern,
+    Event,
+)
+
+from core.it_parser import parse_it
+from core.mod_parser import (
+    parse_mod,
+    extract_events,
+    add_timing,
+)
+from core.xm_parser import parse_xm
+from core.openmpt_bridge import parse_it_with_openmpt
+
+
+# ---------------------------------------------------------------------
+# 🔹 KÖZÖS, FORMÁTUMFÜGGETLEN CSATORNASZÁMOLÁS
+# ---------------------------------------------------------------------
+
+def compute_channel_count(events: list[Event]) -> int:
+    """
+    Compute channel count from events.
+    Works for IT / XM / MOD / OpenMPT uniformly.
+    """
+    if not events:
+        return 0
+    return max(e.channel for e in events) + 1
+
+
+# ---------------------------------------------------------------------
+# ADAPTEREK
+# ---------------------------------------------------------------------
+
+def track_from_it_native(path: str) -> TrackModel:
+    data = parse_it(path)
+    raw_events = [Event(**e) for e in data["events"]]
+
+    raw_track = TrackModel(
+        name=data["name"],
+        source_path=path,
+        format="it",
+        source="native",
+
+        instruments=data["instruments"],
+        events=raw_events,
+        channel_count=compute_channel_count(raw_events),
+        bpm=data["header"]["init_tempo"],
+        speed=data["header"]["init_speed"],
+        duration_estimate_s=data["duration_estimate_s"],
+        it_file=data,
+    )
+    return raw_track
+
+def track_from_xm_native(path: str) -> TrackModel:
+    data = parse_xm(path)
+    events = [Event(**e) for e in data["events"]]
+
+    raw_track = TrackModel(
+        name=data["name"],
+        source_path=path,
+        format="xm",
+        source="native",
+
+        instruments=data.get("instruments", []),
+        events=events,
+        channel_count=compute_channel_count(events),
+        bpm=data.get("bpm", 125),
+        speed=data.get("speed", 6),
+        duration_estimate_s=data.get("duration_estimate_s", 0.0),
+        it_file=None,
+    )
+    return raw_track
+
+def track_from_mod_native(path: str) -> TrackModel:
+    p = Path(path)
+    mod = parse_mod(p)
+
+    # --- patterns ---
+    patterns = [
+        Pattern(idx=i, rows=64)
+        for i in range(mod.get("num_patterns", 0))
+    ]
+
+    # --- events ---
+    events = extract_events(mod)
+    events, duration = add_timing(events)
+    events = [Event(**e) for e in events]
+
+    # --- samples ---
+    samples = [
+        Sample(idx=i + 1, name=s.get("name"))
+        for i, s in enumerate(mod.get("samples", []))
+    ]
+
+    return TrackModel(
+        name=mod.get("title"),
+        source_path=str(p.resolve()),
+        format="mod",
+        source="native",
+
+        patterns=patterns,
+        samples=samples,
+        events=events,
+        channel_count=compute_channel_count(events),
+        duration_estimate_s=round(duration, 3),
+        meta={
+            "signature": mod.get("signature"),
+            "song_length": mod.get("song_length"),
+        },
+    )
+
+
+def track_from_openmpt(path: str) -> TrackModel:
+    data = parse_it_with_openmpt(path)
+
+    instruments = [
+        Instrument(idx=inst.get("idx"), name=inst.get("name"))
+        for inst in data.get("instruments", [])
+    ]
+
+    samples = [
+        Sample(idx=smp.get("idx"), name=smp.get("name"))
+        for smp in data.get("samples", [])
+    ]
+
+    patterns = [
+        Pattern(idx=i, rows=None)
+        for i in range(data.get("patterns", 0))
+    ]
+
+    events = [Event(**e) for e in data.get("events", [])]
+
+    return TrackModel(
+        name=data["name"],
+        source_path=path,
+        format=Path(path).suffix.lstrip(".").lower(),
+        source="openmpt",
+
+        instruments=instruments,
+        samples=samples,
+        patterns=patterns,
+        events=events,
+        channel_count=compute_channel_count(events),
+        bpm=125,
+        speed=6,
+        duration_estimate_s=0.0,
+    )
+
+
+# ---------------------------------------------------------------------
+# 🔹 UNIFIED ENTRY POINT
+# ---------------------------------------------------------------------
+
+def load_track(path: str) -> TrackModel:
+    """
+    Unified track loader entry point.
+    Detects format by extension.
+    ALWAYS returns HUMANIZED TrackModel.
+    """
+    ext = Path(path).suffix.lower()
+
+    if ext == ".it":
+        track = track_from_it_native(path)
+
+    elif ext == ".xm":
+        track = track_from_xm_native(path)
+
+    elif ext == ".mod":
+        track = track_from_mod_native(path)
+
+    else:
+        track = track_from_openmpt(path)
+
+    return humanize_track(track)
+
+def humanize_track(track: TrackModel) -> TrackModel:
+    """
+    Apply humanization on whole track.
+    Parser output → domain-friendly TrackModel
+    """
+
+    human_events = [
+        humanize_event(e)
+        for e in track.events
+    ]
+
+    return TrackModel(
+        name=track.name,
+        source_path=track.source_path,
+        format=track.format,
+        source=track.source,
+
+        instruments=track.instruments,
+        samples=track.samples,
+        patterns=track.patterns,
+
+        events=human_events,
+        channel_count=track.channel_count,
+
+        bpm=track.bpm,
+        speed=track.speed,
+        duration_estimate_s=track.duration_estimate_s,
+
+        meta=track.meta,
+        it_file=track.it_file,   # nyers megmarad
+    )

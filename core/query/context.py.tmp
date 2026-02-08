@@ -1,0 +1,18 @@
+﻿# core/query/context.py
+from dataclasses import dataclass
+from database.database import UIState
+
+@dataclass
+class QueryContext:
+    """
+    Általános read-only kontextus lekérdezésekhez
+    """
+    track_id: int | None
+    ui: UIState
+
+    @staticmethod
+    def from_ui_state(ui: UIState) -> "QueryContext":
+        return QueryContext(
+            track_id=ui.active_track_id,
+            ui=ui
+        )

@@ -1,0 +1,119 @@
+﻿# database/element_builder_sql.py
+from typing import List, Dict, Tuple
+from dataclasses import dataclass, field
+from database.sqlite_db import SQLiteDB
+
+@dataclass(frozen=True)
+class ElementView:
+    label: str
+    rowtype: str
+    event_ids: Tuple[int, ...]
+    meta: dict = field(default_factory=dict)
+
+
+class ElementBuilderSQL:
+    """
+    SQL-alapú element builder: Instrument / Note / Volume / Effect.
+    """
+
+    def __init__(self, db: SQLiteDB, show_implicit: bool = True):
+        self.db = db
+        self.show_implicit = show_implicit
+
+    def _get_instrument_col(self):
+        return "imp_instrument_raw" if self.show_implicit else "instrument_raw"
+
+    # -------------------------------------------------
+    # INSTRUMENT ELEMEK
+    # -------------------------------------------------
+    def build_instrument_elements(self, track_id: int) -> List[ElementView]:
+        col = self._get_instrument_col()
+        rows = self.db.query(f"""
+            SELECT {col} AS instr, GROUP_CONCAT(event_id) AS ev_ids
+            FROM event
+            WHERE track_id = ?
+              AND {col} IS NOT NULL
+              AND {col} != 0
+            GROUP BY {col}
+            ORDER BY instr
+        """, (track_id,))
+        elements = []
+        for r in rows:
+            event_ids = tuple(map(int, r["ev_ids"].split(",")))
+            elements.append(ElementView(
+                label=f"Instrument {r['instr']}",
+                rowtype="Instrument",
+                event_ids=event_ids,
+                meta={"instrument_id": r["instr"]}
+            ))
+        return elements
+
+    # -------------------------------------------------
+    # NOTE ELEMEK (instrument_id alapján)
+    # -------------------------------------------------
+    def build_instrument_note_elements(self, instrument_id: int) -> List[ElementView]:
+        rows = self.db.query("""
+            SELECT note_human, GROUP_CONCAT(event_id) AS ev_ids
+            FROM event
+            WHERE (imp_instrument_raw = ? OR instrument_raw = ?)
+              AND note_human IS NOT NULL
+            GROUP BY note_human
+            ORDER BY note_human
+        """, (instrument_id, instrument_id))
+        elements = []
+        for r in rows:
+            event_ids = tuple(map(int, r["ev_ids"].split(",")))
+            elements.append(ElementView(
+                label=r["note_human"],
+                rowtype="Note",
+                event_ids=event_ids,
+                meta={"instrument_id": instrument_id, "note": r["note_human"]}
+            ))
+        return elements
+
+    # -------------------------------------------------
+    # VOLUME ELEMEK (instrument_id alapján)
+    # -------------------------------------------------
+    def build_instrument_volume_elements(self, instrument_id: int) -> List[ElementView]:
+        rows = self.db.query("""
+            SELECT volume_human, GROUP_CONCAT(event_id) AS ev_ids
+            FROM event
+            WHERE (imp_instrument_raw = ? OR instrument_raw = ?)
+              AND volume_human IS NOT NULL
+            GROUP BY volume_human
+            ORDER BY volume_human
+        """, (instrument_id, instrument_id))
+        elements = []
+        for r in rows:
+            event_ids = tuple(map(int, r["ev_ids"].split(",")))
+            elements.append(ElementView(
+                label=f"Volume {r['volume_human']}",
+                rowtype="Volume",
+                event_ids=event_ids,
+                meta={"instrument_id": instrument_id, "volume": r["volume_human"]}
+            ))
+        return elements
+
+    # -------------------------------------------------
+    # EFFECT ELEMEK (globális)
+    # -------------------------------------------------
+    def build_effect_elements(self, track_id: int) -> List[ElementView]:
+        rows = self.db.query("""
+            SELECT effect_raw, GROUP_CONCAT(event_id) AS ev_ids
+            FROM event
+            WHERE track_id = ?
+              AND effect_raw IS NOT NULL
+              AND effect_raw != 0
+            GROUP BY effect_raw
+            ORDER BY effect_raw
+        """, (track_id,))
+        elements = []
+        for r in rows:
+            event_ids = tuple(map(int, r["ev_ids"].split(",")))
+            elements.append(ElementView(
+                label=f"Effect {r['effect_raw']:02X}",
+                rowtype="Effect",
+                event_ids=event_ids,
+                meta={"effect_raw": r["effect_raw"]}
+            ))
+        return elements

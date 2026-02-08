@@ -1,0 +1,30 @@
+﻿# gui/ui_state/ui_state_model.py
+from dataclasses import dataclass, field
+from typing import Optional, Union
+
+from gui.selection.element_selection import (
+    InstrumentSelection,
+    NoteSelection,
+    VolumeSelection,
+    EffectSelection,
+)
+
+ElementSelection = Union[
+    InstrumentSelection,
+    NoteSelection,
+    VolumeSelection,
+    EffectSelection,
+]
+
+@dataclass
+class UIStateModel:
+    tracks: list[TrackModel] = field(default_factory=list)
+    selected_track_idx: Optional[int] = None
+
+    selected_channels: set[int] = field(default_factory=set)
+
+    selected_rowtype: Optional[str] = None
+    selected_elements: set[ElementSelection] = field(default_factory=set)
+
+    # 🔍 VIEW MODE
+    show_implicit_instruments: bool = False

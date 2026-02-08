@@ -1,0 +1,28 @@
+﻿# core/event/iterator.py
+
+from typing import Iterable
+from core.track_model import TrackModel
+from core.event.normalizer import EventNormalizer
+from core.event.instrument_memory import resolve_instrument_memory
+from core.event.event_descriptor import EventDescriptor
+
+def iter_event_descriptors(track: TrackModel) -> Iterable[EventDescriptor]:
+    """
+    TrackModel → normalized → resolved → EventDescriptor
+    """
+    events = EventNormalizer.normalize(track.events)
+    events = resolve_instrument_memory(events)
+
+    for e in events:
+        yield EventDescriptor(
+            event=e,
+            instrument=e.instrument_resolved,
+            implicit_instrument=e.instrument_is_implicit,
+            time_ms=(
+                int(e.time_seconds * 1000)
+                if e.time_seconds is not None
+                else None
+            ),
+            pattern=e.pattern,
+            row=e.row,
+        )

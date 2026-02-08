@@ -1,0 +1,151 @@
+﻿# gui/controllers/query_service_sql.py
+
+from database.element_builder_sql import ElementBuilderSQL
+
+class QueryServiceSQL:
+    def __init__(self, sql_db, ui_state):
+        self.db = sql_db
+        self.ui = ui_state
+        self.builder = ElementBuilderSQL(sql_db)
+
+    # =================================================
+    # ELEMENTS (Rowtype-alapú)
+    # =================================================
+    def query_elements(self):
+        track_id = self.ui.active_track_id
+        if not track_id:
+            return []
+
+        rowtype = self.ui.selected_rowtype
+        if not rowtype:
+            return []
+
+        self.builder.show_implicit = getattr(self.ui, "show_implicit", False)
+
+        # ───── Note / Volume esetén: aktív instrument biztosítása ─────
+        if rowtype in ("Note", "Volume") and self.ui.active_instrument_id is None:
+            row = self.db.query("""
+                SELECT DISTINCT COALESCE(imp_instrument_raw, instrument_raw) AS instr
+                FROM event
+                WHERE track_id = ?
+                  AND (imp_instrument_raw IS NOT NULL OR instrument_raw IS NOT NULL)
+                ORDER BY instr
+                LIMIT 1
+            """, (track_id,))
+            if row:
+                self.ui.active_instrument_id = row[0]["instr"]
+                print(f"[QueryServiceSQL] Auto-set active_instrument_id = {self.ui.active_instrument_id}")
+
+        if rowtype == "Instrument":
+            return self.builder.build_instrument_elements(track_id)
+
+        instrument_id = self.ui.active_instrument_id
+        if instrument_id is None:
+            return []
+
+        if rowtype == "Note":
+            return self.builder.build_instrument_note_elements(instrument_id)
+
+        if rowtype == "Volume":
+            return self.builder.build_instrument_volume_elements(instrument_id)
+
+        if rowtype == "Effect":
+            return self.builder.build_effect_elements(track_id)
+
+        return []
+
+    # -------------------------------------------------
+    # INSTRUMENT ALÁRENDELT LISTÁK
+    # -------------------------------------------------
+    def query_instrument_notes(self):
+        iid = self.ui.active_instrument_id
+        if iid is None:
+            return []
+        return self.builder.build_instrument_note_elements(iid)
+
+    def query_instrument_volumes(self):
+        iid = self.ui.active_instrument_id
+        if iid is None:
+            return []
+        return self.builder.build_instrument_volume_elements(iid)
+
+    # =================================================
+    # ENVELOPES (külön dimenzió)
+    # =================================================
+    def list_envelopes(self):
+        """
+        [(envelope_id, label)]
+        """
+        track_id = self.ui.active_track_id
+        if not track_id:
+            return []
+
+        rows = self.db.query("""
+            SELECT e.envelope_id,
+                   e.envelope_type,
+                   i.instrument_id
+            FROM envelope e
+            JOIN instrument i ON i.instrument_id = e.instrument_id
+            WHERE i.track_id = ?
+            ORDER BY e.envelope_id
+        """, (track_id,))
+
+        result = []
+        for r in rows:
+            label = f"{r['envelope_type'].capitalize()} – Instrument {r['instrument_id']}"
+            result.append((r["envelope_id"], label))
+
+        return result
+
+    def get_active_envelope(self):
+        """
+        { envelope_id, points, meta }
+        """
+        env_id = self.ui.active_envelope_id
+        if not env_id:
+            return None
+
+        rows = self.db.query("""
+            SELECT time_seconds, value_norm
+            FROM envelope_point
+            WHERE envelope_id = ?
+            ORDER BY time_seconds
+        """, (env_id,))
+
+        points = [
+            {"time": r["time_seconds"], "value": r["value_norm"]}
+            for r in rows
+        ]
+
+        meta = self._get_envelope_meta(env_id)
+
+        return {
+            "envelope_id": env_id,
+            "points": points,
+            "meta": meta,
+        }
+
+    def _get_envelope_meta(self, envelope_id: int) -> dict:
+        rows = self.db.query("""
+            SELECT e.envelope_type,
+                   e.loop_start_seconds,
+                   e.loop_end_seconds,
+                   e.sustain_seconds,
+                   i.instrument_id
+            FROM envelope e
+            JOIN instrument i ON i.instrument_id = e.instrument_id
+            WHERE e.envelope_id = ?
+        """, (envelope_id,))
+
+        if not rows:
+            return {}
+
+        r = rows[0]
+        return {
+            "type": r["envelope_type"],
+            "instrument_id": r["instrument_id"],
+            "loop_start": r["loop_start_seconds"],
+            "loop_end": r["loop_end_seconds"],
+            "sustain": r["sustain_seconds"],
+            "source": "envelope",
+        }

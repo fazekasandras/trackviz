@@ -1,0 +1,22 @@
+﻿# core/query/registry.py
+from core.query.services.channel import ChannelQuery
+from core.query.services.element import ElementQuery
+from core.query.services.envelope import EnvelopeQuery
+from database.element_builder_sql import ElementBuilder
+
+
+class QueryRegistry:
+    """
+    Összes read-only Query egy helyen.
+    """
+
+    def __init__(self, database):
+        self.channels = ChannelQuery(database)
+
+        # ElementBuilder állapotos → ElementQuery kezeli a UI bindinget
+        self.elements = ElementQuery(
+            database=database,
+            element_builder_sql=ElementBuilder(),
+        )
+
+        self.envelopes = EnvelopeQuery(database)

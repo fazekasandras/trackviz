@@ -1,0 +1,27 @@
+﻿# core/event/presentation.py
+
+
+def format_instrument(
+    instrument_id: int | None,
+    *,
+    track=None,
+    implicit: bool = False,
+) -> str:
+    """
+    Human-readable instrument label for GUI.
+    """
+
+    if instrument_id is None:
+        return "—"
+
+    prefix = "Imp " if implicit else "Ins "
+
+    # --- ha van TrackModel és instrument lista ---
+    if track and 0 <= instrument_id < len(track.instruments):
+        inst = track.instruments[instrument_id]
+        name = inst.name.strip() if inst.name else ""
+        if name:
+            return f"{prefix}{instrument_id}: {name}"
+
+    # --- fallback: RAW instrument ---
+    return f"{prefix}{instrument_id}"

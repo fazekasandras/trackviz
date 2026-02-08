@@ -1,0 +1,48 @@
+﻿# core/track_model.py
+from dataclasses import dataclass
+from typing import List
+
+from core.event.raw_event import RawEvent
+from core.event.event import Event
+
+@dataclass
+class TrackModel:
+    name: str
+    source_path: str
+    format: str
+    source: str
+
+    # 🔹 RAW adat
+    raw_events: List[RawEvent]
+
+    # 🔹 HUMAN adat (GUI / export)
+    events: List[Event]
+
+    channel_count: int
+
+    instruments: list = None
+    samples: list = None
+    patterns: list = None
+
+    bpm: int = 125
+    speed: int = 6
+    duration_estimate_s: float = 0.0
+
+    meta: dict | None = None
+
+    it_file: dict | None = None   # teljes nyers fájl dump (opcionális)
+    
+    def raw_event_by_key(self, key: EventKey):
+        return next(
+            (e for e in self.raw_events if
+             e.pattern == key.pattern and
+             e.row == key.row and
+             e.channel == key.channel),
+            None
+        )
+
+    def human_event_by_key(self, key: EventKey):
+        return next(
+            (e for e in self.events if e.key == key),
+            None
+        )

@@ -1,0 +1,12 @@
+﻿# gui/controllers/refresh_controller.py
+
+class RefreshController:
+    def __init__(self, gui):
+        self.gui = gui
+
+    def refresh(self):
+        track = self.gui.track_controller.get_current_track()
+        if not track:
+            return
+
+        self.gui.track_controller.refresh_element_list()

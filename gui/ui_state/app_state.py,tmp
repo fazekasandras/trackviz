@@ -1,0 +1,10 @@
+﻿# gui/ui_state/app_state.py
+import tkinter as tk
+
+class AppUIState:
+    def __init__(self):
+        self.show_implicit_instruments = tk.BooleanVar(value=False)
+
+        # keyframe editing modes
+        self.point_op_mode = tk.StringVar(value="Hozzáadja")
+        self.start_mode = tk.StringVar(value="Elejétől")

@@ -1,0 +1,41 @@
+﻿# core/event/filter.py
+from typing import Iterable
+from core.query.event_spec import EventFilterSpec
+
+
+def iter_filtered_events(
+    events: Iterable[EventTable],
+    spec: EventFilterSpec,
+):
+    for e in events:
+
+        # ---- CHANNEL ----
+        if spec.channels and e.channel not in spec.channels:
+            continue
+
+        # ---- INSTRUMENT ----
+        iid = (
+            e.instrument_resolved
+            if spec.show_implicit_instruments
+            else e.instrument
+        )
+
+        if spec.instruments and iid not in spec.instruments:
+            continue
+
+        # ---- NOTE ----
+        if spec.notes and e.note not in spec.notes:
+            continue
+
+        # ---- VOLUME ----
+        if spec.volumes and e.volume not in spec.volumes:
+            continue
+
+        # ---- EFFECT ----
+        if spec.effects:
+            if e.effect is None or e.param is None:
+                continue
+            if (e.effect, e.param) not in spec.effects:
+                continue
+
+        yield e

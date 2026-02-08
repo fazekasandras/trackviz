@@ -1,0 +1,32 @@
+﻿# core/query/event_spec.py
+
+from dataclasses import dataclass
+from typing import Optional, Set
+from database.database_tables import UIState
+
+
+# ===============================
+# DATA SPEC
+# ===============================
+
+@dataclass(frozen=True)
+class EventFilterSpec:
+    channels: Optional[Set[int]] = None
+    notes: Optional[Set[str]] = None
+    instruments: Optional[Set[str]] = None
+    effects: Optional[Set[tuple]] = None
+    show_implicit_instruments: bool = False
+
+
+# ===============================
+# BUILDER (UI → SPEC)
+# ===============================
+
+def build_event_filter_spec(ui: UIState) -> EventFilterSpec:
+    return EventFilterSpec(
+        channels=ui.selected_channels or None,
+        notes=ui.selected_elements if ui.selected_rowtype == "Note" else None,
+        instruments=ui.selected_elements if ui.selected_rowtype == "Instrument" else None,
+        effects=ui.selected_elements if ui.selected_rowtype == "Effect" else None,
+        show_implicit_instruments=ui.show_implicit_instruments,
+    )

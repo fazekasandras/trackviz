@@ -1,0 +1,364 @@
+﻿# database/database_tables.py
+from dataclasses import dataclass, field
+from typing import Optional, Dict, List, Union, Tuple,Set
+# ============================================================
+# ENVELOPE 
+# ============================================================
+@dataclass
+class EnvelopePoint:
+    envelope_point_id: int
+    envelope_id: int  
+    
+    tick: int               # logikai idő (IT tick)
+    time_seconds: float     # playback idő
+    value: float            # 0–64 / -32–32 / stb (raw)
+    value_norm: float       # 0.0–1.0 (GUI-nak)
+    
+@dataclass
+class EnvelopeTable:
+    envelope_id: int    
+    instrument_id: int
+    
+    envelope_type: str      # "volume" | "pan" | "pitch"
+    
+    loop_start_tick: Optional[int]
+    loop_end_tick: Optional[int]
+    sustain_tick: Optional[int]
+    loop_start_seconds: Optional[int]
+    loop_end_seconds: Optional[int]
+    sustain_seconds: Optional[int]
+    
+# ============================================================
+# INSTRUMENT TABLE
+# ============================================================
+
+@dataclass
+class InstrumentTable:
+    instrument_id: int
+    track_id: int
+    name: str
+    raw_index: int
+
+    assigned_samples: list
+    note_map: dict
+
+    # --- envelope enable flags ---
+    envelope_volume_enabled: bool = False
+    envelope_panning_enabled: bool = False
+    envelope_pitch_enabled: bool = False
+    
+    # --- envelope meta ---
+    envelope_loop_start: Optional[int] = None
+    envelope_loop_end: Optional[int] = None
+    envelope_sustain_point: Optional[int] = None
+    
+    # --- envelope data ---
+    envelope_volume_points: list = field(default_factory=list)
+    envelope_panning_points: list = field(default_factory=list)
+    envelope_pitch_points: list = field(default_factory=list)
+    
+    # --- META ---
+    meta: dict = field(default_factory=dict)
+
+# ============================================================
+# EVENT TABLE
+# ============================================================
+
+@dataclass
+class EventTable:
+    # --- AZONOSÍTÁS ---
+    event_id: int
+    track_id: int
+
+    # --- POZÍCIÓ ---
+    pattern: Optional[int] = None
+    row: Optional[int] = None
+    channel: int = 0
+
+    # --- SAMPLE / INSTRUMENT ---
+    instrument_raw: Optional[int] = None
+    imp_instrument_raw: Optional[int] = None
+    sample_raw: Optional[int] = None
+    instrument_human: Optional[Union[str, int]] = None
+    imp_instrument_human: Optional[Union[str, int]] = None
+
+    # --- NOTE ---
+    note_raw: Optional[int] = None
+    note_value_raw: Optional[int] = None
+    note_value: Optional[int] = None
+    note_human: Optional[str] = None
+
+    note_start_tick: Optional[int] = None
+    note_start_seconds: Optional[float] = None
+
+    note_end_tick: Optional[int] = None
+    note_end_seconds: Optional[float] = None
+
+    note_length_tick: Optional[int] = None
+    note_length_seconds: Optional[float] = None
+
+    note_end_reason: Optional[str] = None
+    
+    # --- NOTE FLAGS ---
+    is_note_off: bool = False     # note == 255
+    is_keyoff: bool = False       # note == 254
+    is_cut: bool = False          # effect Cxx
+
+    # --- VOLUME ---
+    volume_raw: Optional[int] = None
+    volume_human: Optional[int] = None
+
+    # --- EFFECT ---
+    effect_raw: Optional[int] = None
+    effect_param_raw: Optional[int] = None
+    effect_meta: dict = field(default_factory=dict)
+    effect_human: Optional[str] = None
+
+    # --- IDŐ ---
+    time_seconds: Optional[float] = None
+    time_engine: dict = field(default_factory=dict)
+
+    # --- META ---
+    mask: Optional[int] = None
+    pattern_order: Optional[int] = None
+    is_empty_row: bool = False
+    meta: dict = field(default_factory=dict) # {"vol_cmd": "Vibrato", "pan_slide": True, "is_tempo_change": True}
+
+# ============================================================
+# TRACK TABLE
+# ============================================================
+@dataclass
+class TrackTable:
+    track_id: int
+
+    name: str
+    source_path: str
+    format: str       # it / xm / mod
+    source: str       # native / openmpt
+    max_channels: int
+
+    # --- TEMPO ---
+    bpm: Optional[int] = None
+    speed: Optional[int] = None
+    duration_estimate_s: Optional[float] = None
+
+    tempo_events: List[Tuple[int, int]] = field(default_factory=list)   # row → bpm
+    speed_events: List[Tuple[int, int]] = field(default_factory=list)
+    global_volume_events: List[Tuple[int, int]] = field(default_factory=list)
+
+    tick_time_map: Dict[int, float] = field(default_factory=dict)
+
+
+    # --- TRACK SZINTŰ ADATOK / KÖZPONTI TÁBLÁK ---
+    instruments: Dict[int, InstrumentTable] = field(default_factory=dict)
+    samples: dict = field(default_factory=dict)
+    envelopes: dict = field(default_factory=dict)
+    
+    # TRACK META
+    order_list: List[int] = field(default_factory=list)
+    pattern_rows_map: Dict[int, int] = field(default_factory=dict)
+    meta: dict = field(default_factory=dict)
+
+    # --- EVENT TÁBLA ---
+    events: Dict[int, EventTable] = field(default_factory=dict)
+
+    # --- INDEXEK ---
+    events_by_channel: Dict[int, List[int]] = field(default_factory=dict)
+    events_by_pattern: Dict[int, List[int]] = field(default_factory=dict)
+    
+    # --------------------------------------------------------
+    # EVENT KEZELÉS
+    # --------------------------------------------------------
+    def add_event(self, ev):
+        #print("[ADD_EVENT]", ev.channel, ev.note_raw, ev.instrument_raw, ev.volume_raw, ev.effect_raw)
+
+        if (
+            ev.note_raw in (None, 0)
+            and ev.instrument_raw in (None, 0)
+            and ev.imp_instrument_raw in (None, 0)
+            and ev.volume_raw in (None, 0)
+            and ev.effect_raw in (None, 0)
+        ):
+            return
+
+        self.events[ev.event_id] = ev
+
+    def get_event(self, event_id: int) -> Optional[EventTable]:
+        return self.events.get(event_id)
+
+    def get_events(self) -> List[EventTable]:
+        return list(self.events.values())
+
+# ============================================================
+# TRACK (SZŰRT) TÁBLA
+# ============================================================
+@dataclass
+class ListTrackTable:
+    # --- UI / HISTORY ---
+    list_track_id: Optional[int] = None   # UNDO / REDO / snapshot
+
+    # --- RELÁCIÓ ---
+    track_id: int = None                         # FK → TrackTable.track_id
+
+    # --- SZŰRÉS / NÉZET ---
+    list_track_channel: List[int] = None
+    list_track_rowtype: Optional[str] = None
+
+    # --- instrumenthez tartozó ADATOK (derivált) ---
+    list_track_instrument_notes: List[str] = field(default_factory=list)
+    list_track_instrument_volumes: List[int] = field(default_factory=list)
+
+    # --- megjelenített elemek ---
+    list_track_elements: List[str] = field(default_factory=list)
+    
+# ============================================================
+# UI STATE (globális – logikai állapot)
+# ============================================================
+
+@dataclass
+class UIState:
+    # --- AKTÍV ENTITÁSOK ---
+    active_track_id: Optional[int] = None
+    active_segment_id: Optional[int] = None
+    active_envelope_id: Optional[int] = None
+    active_instrument_id: Optional[int] = None
+
+    # --- SZŰRÉSEK / KIVÁLASZTÁSOK ---
+    selected_channels: Set[int] = field(default_factory=set)
+    selected_rowtype: Optional[str] = None      # "Note" | "Instrument" | "Effect"
+    selected_elements: Set = field(default_factory=set)
+
+    show_implicit_instruments: bool = True
+
+    # --- RENDER / BINDING ---
+    selected_object_id: Optional[int] = None
+    selected_param_op_id: Optional[int] = None
+    def debug_dump(self, prefix="UI"):
+        return (
+            f"[{prefix}] "
+            f"track={self.active_track_id} | "
+            f"rowtype={self.selected_rowtype} | "
+            f"instr={self.active_instrument_id} | "
+            f"channels={sorted(self.selected_channels)} | "
+            f"elements={self.selected_elements}"
+        )
+# ============================================================
+# UI - INTERAKCIÓ ELŐZMÉNY TÁBLA
+# ============================================================
+@dataclass
+class ReferenceTable:
+    reference_id: Optional[int] = None
+    table_name: str = None
+    record_id_name: str = None
+    record_id: int = None
+    field_name: str = None
+    field_type: str = None
+    field_value: Optional[Union[int, float, str]] = None
+
+# ============================================================
+# UI VIEW – OBJEKTUM (SVG / POV)
+# ============================================================
+@dataclass
+class ObjTable:
+    obj_id: int
+    obj_type: str         # "svg" | "povray"
+    name: str             # "circle-1"
+
+    attributes: Dict[str, float] = field(default_factory=dict)
+
+    meta: dict = field(default_factory=dict)
+
+@dataclass
+class ListObjTable:
+    objects: list[str] = field(default_factory=list)
+    selected_index: Optional[int] = None
+    
+@dataclass
+class SelObjTable:
+    object_id: Optional[str] = None
+    attributes: list[str] = field(default_factory=list)
+    selected_attr: Optional[str] = None
+
+# ============================================================
+# UI VIEW – PARAMÉTER MŰVELET
+# ============================================================
+@dataclass
+class ParamOpTable:
+    param_op_id: int
+
+    parameter: str        # "x", "opacity", "scale"
+    operation: str        # "set" | "add" | "mul"
+    value: float
+
+    meta: dict = field(default_factory=dict)
+
+@dataclass
+class ListPontmTable:
+    available_ops: list[str] = field(default_factory=lambda: ["Felülírja", "Hozzáadja"])
+    selected_op: str = "Felülírja"
+
+@dataclass
+class SelectPontmTable:
+    start_mode: str = "Elejétől"
+
+# ============================================================
+# 🎬 UI VIEW – SEGMENT
+# ============================================================
+@dataclass
+class SegmentPoint:
+    point_id: int
+    segment_id: int
+    time_ms: int              # abszolút idő a segmenten belül
+    value: float
+    meta: dict = field(default_factory=dict)
+
+@dataclass
+class SegmentTable:
+    segment_id: int          
+    track_id: int
+    
+    segment_points: list[SegmentPoint]
+    segment_source: str      # "envelope" | "preset" | "manual"
+    segment_name: str        # manual esetén manual+trackname
+    
+    meta: dict = field(default_factory=dict)
+
+@dataclass
+class SegmentEditor:
+    selected_point_index: Optional[int] = None
+    zoom: float = 1.0
+    drag_index: Optional[int] = None
+
+    # vizualizáció
+    show_grid: bool = True
+    grid_snap_ms: Optional[int] = None
+    
+@dataclass
+class SegmentManipState:
+    point_op_mode: str = "Felülírja"
+    start_mode: str = "Elejétől"
+    bpm_snap: Optional[int] = 120
+    clamp_min: float = 0.0
+    clamp_max: float = 1.0
+  
+# ============================================================
+# 🔗 UI VIEW – BINDING (EZ A SCRIPTED LÁNC)
+# ============================================================
+@dataclass
+class RenderTable:
+    render_id: int
+
+    event_id: int          # FK → EventTable.event_id
+    rowtype: str           # "Note" | "Instrument" | "Effect"
+    segment_id: int
+    param_op_id: int
+    obj_id: int
+
+    meta: dict = field(default_factory=dict)
+    
+@dataclass
+class RenderResult:
+    render_result_id: int
+    render_id: int
+    time_ms: int
+    value: float 

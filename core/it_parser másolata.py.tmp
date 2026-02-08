@@ -1,0 +1,399 @@
+﻿# core/it_parser.py
+
+from pathlib import Path
+from typing import Dict
+import struct
+
+from database.database import (
+    TrackTable,
+    InstrumentTable,
+    EventTable,
+    EnvelopePoint,
+)
+
+# ============================================================
+# NOTE TABLE (IT style: 1..120)
+# ============================================================
+
+_NOTE_NAMES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
+
+def note_to_str(note: int | None):
+    if note in (None, 0, 255):
+        return None
+    n = note - 1
+    return f"{_NOTE_NAMES[n % 12]}{n // 12}"
+            
+# ============================================================
+# IT PARSER
+# ============================================================
+
+class ITParser:
+
+    def __init__(self):
+        self._event_id = 0
+        self._instrument_id = 0
+        self._envelope_point_id = 0
+
+        self._last_instrument_by_channel: Dict[int, int] = {}
+
+    # ========================================================
+    # PUBLIC
+    # ========================================================
+
+    def parse(self, path: Path) -> TrackTable:
+        data = path.read_bytes()
+
+        if data[:4] != b"IMPM":
+            raise ValueError("Not an IT file")
+
+        track = TrackTable(
+            name=path.stem,
+            source_path=str(path),
+            format="it",
+            source="native",
+            max_channels=0,
+            tempo_events=[],
+            speed_events=[],
+            global_volume_events=[],
+            order_list=[],
+            pattern_rows_map={},
+        )
+
+        # --- HEADER ---
+        track.bpm = data[0x33] or 125
+        track.speed = data[0x32] or 6
+        track.meta["header_channels"] = data[0x30]
+
+        ord_num = struct.unpack_from("<H", data, 0x20)[0]
+        ins_num = struct.unpack_from("<H", data, 0x22)[0]
+        smp_num = struct.unpack_from("<H", data, 0x24)[0]
+        pat_num = struct.unpack_from("<H", data, 0x26)[0]
+
+        base = 0xC0
+        track.order_list = list(data[base : base + ord_num])
+
+        ins_tab = base + ord_num
+        smp_tab = ins_tab + ins_num * 4
+        pat_tab = smp_tab + smp_num * 4
+
+        instrument_offsets = [
+            struct.unpack_from("<I", data, ins_tab + i * 4)[0]
+            for i in range(ins_num)
+        ]
+
+        pattern_offsets = [
+            struct.unpack_from("<I", data, pat_tab + i * 4)[0]
+            for i in range(pat_num)
+        ]
+
+        # --- INSTRUMENTS ---
+        self._parse_instruments(data, instrument_offsets, track)
+
+        # --- PATTERNS / EVENTS ---
+        for order_index, pat_idx in enumerate(track.order_list):
+            if pat_idx == 255 or pat_idx >= len(pattern_offsets):
+                continue
+            """
+            print(
+                "[IT] order_index", order_index,
+                "pat_idx", pat_idx,
+                "pat_ofs", pattern_offsets[pat_idx] if pat_idx < len(pattern_offsets) else None
+            )
+            """
+            self._parse_pattern_at(
+                data=data,
+                pat_idx=pat_idx,
+                pat_ofs=pattern_offsets[pat_idx],
+                order_index=order_index,
+                track=track,
+            )
+
+        track.duration_estimate_s = (
+            max(e.time_seconds for e in track.events.values())
+            if track.events else 0.0
+        )
+        
+        #track.max_channels = mpt.get_num_channels()
+        print(
+            "[ITParser.parse DONE]",
+            f"events={len(track.events)}",
+            f"channels={track.max_channels}",
+            f"id={id(track)}"
+        )
+        print("[IT] ord_num", ord_num, "pat_num", pat_num)
+        print("[IT] order_list", track.order_list[:10])
+        print("[IT] pattern_offsets", pattern_offsets[:10])
+
+        return track
+
+    # ========================================================
+    # INSTRUMENT + ENVELOPE
+    # ========================================================
+
+    def _parse_instruments(self, data, offsets, track: TrackTable):
+        IMPI_SIZE = 0x100
+        KEYMAP_SIZE = 240
+
+        for idx, ofs in enumerate(offsets, start=1):
+            if ofs == 0 or data[ofs:ofs+4] != b"IMPI":
+                continue
+
+            name = data[ofs+4 : ofs+30].split(b"\0")[0].decode("latin1")
+
+            ins = InstrumentTable(
+                instrument_id=self._next_instrument_id(),
+                track_id=track.track_id,
+                name=name,
+                raw_index=idx,
+                assigned_samples=[],
+                note_map={},
+                envelope_volume_enabled=False,
+                envelope_panning_enabled=False,
+                envelope_pitch_enabled=False,
+                envelope_loop_start=None,
+                envelope_loop_end=None,
+                envelope_sustain_point=None,
+            )
+
+            env_ofs = ofs + IMPI_SIZE + KEYMAP_SIZE
+
+            env_ofs += self._read_envelope(data, env_ofs, ins, "volume")
+            env_ofs += self._read_envelope(data, env_ofs, ins, "panning")
+            self._read_envelope(data, env_ofs, ins, "pitch")
+
+            track.instruments[ins.instrument_id] = ins
+
+    def _read_envelope(self, data, offset, instrument, env_type):
+        flags = data[offset]
+        nodes = data[offset+1]
+        loop_start = data[offset+2]
+        loop_end = data[offset+3]
+        sustain = data[offset+4]
+
+        enabled = bool(flags & 1)
+
+        setattr(instrument, f"envelope_{env_type}_enabled", enabled)
+
+        target = getattr(instrument, f"envelope_{env_type}_points")
+
+        pos = offset + 6
+        for _ in range(nodes):
+            value = data[pos]
+            if env_type == "pitch" and value >= 128:
+                value -= 256
+
+            tick = data[pos+1] | (data[pos+2] << 8)
+
+            target.append(
+                EnvelopePoint(
+                    envelope_point_id=self._next_envelope_point_id(),
+                    instrument_id=instrument.instrument_id,
+                    tick=tick,
+                    value=value,
+                    time_seconds=0.0,
+                )
+            )
+            pos += 3
+
+        instrument.envelope_loop_start = loop_start
+        instrument.envelope_loop_end = loop_end
+        instrument.envelope_sustain_point = sustain
+
+        return 6 + nodes * 3
+
+    # ========================================================
+    # PATTERN PARSER
+    # ========================================================
+
+    def _parse_pattern_at(self, data, pat_idx, pat_ofs, order_index, track):
+        if pat_ofs == 0:
+            return
+
+        plen, rows = struct.unpack_from("<HH", data, pat_ofs)
+        track.pattern_rows_map[pat_idx] = rows
+
+        pos = pat_ofs + 4
+        end = pat_ofs + plen
+
+        last_mask = {}
+        last_channel = None
+        row = 0
+        """
+        print(
+            "[PATTERN]",
+            "pat_idx=", pat_idx,
+            "rows=", rows,
+            "plen=", plen,
+            "start=", pos,
+            "end=", end
+        )
+        """
+        while pos < end and row < rows:
+            """
+            if row < 5:
+                print(
+                    "[ROW]",
+                    "row=", row,
+                    "pos=", pos,
+                    "byte=", hex(data[pos])
+                )
+            """
+            b = data[pos]
+            pos += 1
+
+            # --- NEW ROW ---
+            if b == 0:
+                row += 1
+                last_channel = None
+                continue
+
+            # --- INVALID / PADDING BYTE ---
+            if b == 0xFF:
+                continue
+
+            # --- CHANNEL BYTE ---
+            if b & 0x80:
+                ch = (b & 0x3F) - 1
+
+                if ch < 0 or ch >= 64:
+                    last_channel = None
+                    continue
+
+                current_channel = ch
+                last_channel = ch
+
+                mask = data[pos]
+                pos += 1
+                last_mask[current_channel] = mask
+
+            else:
+                # --- REUSE THE LAST CHANNEL ---
+                if last_channel is None:
+                    continue
+                current_channel = last_channel
+                mask = last_mask.get(current_channel, 0)
+
+            # --- PARSE EVENT ---
+            note = ins = vol = fx = prm = None
+            note_val = None
+
+            if mask & 1:
+                note = data[pos]
+                ins = data[pos + 1]
+                note_val = note
+                pos += 2
+
+            if mask & 2:
+                vol = data[pos]
+                pos += 1
+
+            if mask & 4:
+                fx = data[pos]
+                prm = data[pos + 1]
+                pos += 2
+
+            explicit = ins if ins not in (0, None) else None
+            implicit = None
+            if explicit:
+                self._last_instrument_by_channel[current_channel] = explicit
+            else:
+                implicit = self._last_instrument_by_channel.get(current_channel)
+
+            ev = EventTable(
+                event_id=self._next_event_id(),
+                track_id=track.track_id,
+                pattern=pat_idx,
+                row=row,
+                channel=current_channel,
+
+                note_raw=note,
+                instrument_raw=explicit,
+                imp_instrument_raw=implicit,
+                sample_raw=None,
+                volume_raw=vol,
+                effect_raw=fx,
+                effect_param_raw=prm,
+
+                note_human=note_to_str(note),
+                instrument_human=explicit,
+                imp_instrument_human=implicit,
+                volume_human=vol,
+                effect_human=f"{fx:02X}{prm:02X}" if fx is not None else None,
+
+                time_seconds=0.0,
+
+                is_note_off=(note == 255),
+                is_cut=(fx == 0x0C),
+                is_keyoff=(note == 254),
+
+                note_value_raw=note_val,
+                mask=mask,
+                pattern_order=order_index,
+                is_empty_row=False,
+            )
+            """
+            print(
+                "[EVENT RAW]",
+                "row=", row,
+                "ch=", current_channel,
+                "note=", note,
+                "ins=", ins,
+                "vol=", vol,
+                "fx=", fx,
+                "prm=", prm
+            )
+            """
+            track.add_event(ev)
+
+            # --- EFFECT META ---
+            if fx == 0x14:  # Txx
+                hi, lo = prm >> 4, prm & 0x0F
+                if hi == 0 and lo > 0:
+                    ev.time_engine["tempo_slide"] = -lo
+                elif lo == 0 and hi > 0:
+                    ev.time_engine["tempo_slide"] = +hi
+
+            elif fx == 0x0F:  # Fxx
+                ev.time_engine["set_speed_or_tempo"] = prm
+
+            elif fx == 0x0A:  # Axx
+                hi, lo = prm >> 4, prm & 0x0F
+                if hi == 0 and lo > 0:
+                    ev.time_engine["global_volume_slide"] = -lo
+                elif lo == 0 and hi > 0:
+                    ev.time_engine["global_volume_slide"] = +hi
+
+            elif fx == 0x16:  # Vxx
+                ev.time_engine["global_volume_set"] = prm
+
+            elif fx == 0x02:  # Bxx
+                ev.time_engine["pattern_jump"] = prm
+
+            elif fx == 0x03:  # Cxx
+                ev.time_engine["pattern_break"] = prm
+
+            elif fx == 0x0E:  # Exx
+                sub = prm >> 4
+                val = prm & 0x0F
+                if sub == 0x06:
+                    if val == 0:
+                        ev.time_engine["pattern_loop_start"] = True
+                    else:
+                        ev.time_engine["pattern_loop"] = val
+
+
+    # ========================================================
+    # ID HELPERS
+    # ========================================================
+
+    def _next_event_id(self):
+        self._event_id += 1
+        return self._event_id
+
+    def _next_instrument_id(self):
+        self._instrument_id += 1
+        return self._instrument_id
+
+    def _next_envelope_point_id(self):
+        self._envelope_point_id += 1
+        return self._envelope_point_id

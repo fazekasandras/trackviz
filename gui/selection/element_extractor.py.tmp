@@ -1,0 +1,55 @@
+﻿# gui/selection/element_extractor.py
+
+from typing import Iterable, Set
+
+from gui.selection.element_selection import (
+    InstrumentSelection,
+    NoteSelection,
+    VolumeSelection,
+    EffectSelection,
+)
+
+
+def extract_elements(
+    descriptors: Iterable[EventDescriptor],
+    row_type: str,
+) -> Set:
+    """
+    Extract logical selectable elements from EventDescriptors.
+    NO formatting, NO GUI logic here.
+    """
+
+    elements: Set = set()
+
+    if not row_type:
+        return elements
+
+    for d in descriptors:
+        ev = d.event
+
+        if row_type == "instrument" and d.instrument is not None:
+            elements.add(
+                InstrumentSelection(
+                    instrument_id=d.instrument
+                )
+            )
+
+        elif row_type == "note" and ev.note is not None:
+            elements.add(
+                NoteSelection(note=ev.note)
+            )
+
+        elif row_type == "volume" and ev.volume is not None:
+            elements.add(
+                VolumeSelection(volume=ev.volume)
+            )
+
+        elif row_type == "effect" and ev.effect is not None:
+            elements.add(
+                EffectSelection(
+                    ev.effect,
+                    ev.param,
+                )
+            )
+
+    return elements

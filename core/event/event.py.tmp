@@ -1,0 +1,16 @@
+﻿# core/event/event.py
+from dataclasses import dataclass
+from typing import Optional
+from core.event.selection_key import EventKey
+
+
+@dataclass(frozen=True)
+class Event:
+    key: EventKey     # 🔑 kapcsolat raw ↔ human
+
+    note: Optional[str]
+    instrument: Optional[str | int]
+    volume: Optional[int]
+    effect: Optional[str]
+
+    time_seconds: float

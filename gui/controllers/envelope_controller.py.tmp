@@ -1,0 +1,58 @@
+﻿# gui/controllers/envelope_controller.py
+from core.envelope_to_segment import envelope_to_segment
+
+
+class EnvelopeController:
+    def __init__(self, gui):
+        self.gui = gui
+        self.kf_state = gui.kf_state
+        self.state = gui.ui_state
+
+    # --------------------------------------------------
+
+    def list_envelopes(self, track):
+        if not track:
+            return []
+
+        envs = collect_it_envelopes(track)
+
+        print(f"[ENV DEBUG] total={len(envs)}")
+
+        return [
+            f"{e['instrument_id']}: {e['type'].capitalize()}"
+            for e in envs
+        ]
+
+
+    # --------------------------------------------------
+
+    def on_envelope_select(self, evt=None):
+        sel = self.gui.envelope_listbox.curselection()
+        if not sel:
+            return
+
+        label = self.gui.envelope_listbox.get(sel[0])
+        ins_id_str, env_type = label.split(":")
+        ins_id = int(ins_id_str.strip())
+        env_type = env_type.strip().lower()
+
+        track = self.get_current_track()
+        if not track:
+            return
+
+        envs = collect_it_envelopes(track)
+        env = next(
+            e for e in envs
+            if e["instrument_id"] == ins_id and e["type"] == env_type
+        )
+
+        tick_ms = track.time_engine.tick_time(track.bpm) * 1000.0
+
+        segment = envelope_to_segment(env["points"], tick_ms)
+        if not segment:
+            return
+
+        self.kf_state.segment = segment
+        self.kf_state.dirty = True
+
+        self.gui.refresh_keyframe_views()

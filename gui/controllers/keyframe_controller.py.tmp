@@ -1,0 +1,115 @@
+﻿# gui/controllers/keyframe_controller.py
+
+from pathlib import Path
+from core.keyframe.model import (
+    KeyframeSegment,
+    SegmentPoint,
+    KeyframeSource,
+)
+from core.keyframe.state import ActiveKeyframeState
+from core.keyframe.preset_registry import KeyframePresetRegistry
+from core.keyframe.modifiers import SegmentModifierChain
+
+
+class KeyframeController:
+    """
+    Domain controller:
+    - segment életciklus
+    - preset betöltés / mentés
+    - modifier pipeline
+    """
+
+    def __init__(self, state: ActiveKeyframeState, preset_path: Path):
+        self.state = state
+        self.presets = KeyframePresetRegistry(preset_path)
+        self.presets.load()
+
+        self.modifiers = SegmentModifierChain()
+
+    # -------------------------------------------------
+    # SEGMENT
+    # -------------------------------------------------
+
+    def set_segment(self, segment: KeyframeSegment | None):
+        self.state.set_segment(segment)
+
+    def clear_segment(self):
+        self.state.set_segment(None)
+
+    # -------------------------------------------------
+    # MANUAL EDIT
+    # -------------------------------------------------
+
+    def insert_point(self, time_ms: int, value: float):
+        seg = self.state.segment
+        if not seg or seg.locked:
+            return
+
+        t = max(0.0, min(1.0, time_ms / seg.duration_ms))
+        seg.points.append(SegmentPoint(t, value))
+        seg.points.sort(key=lambda p: p.t)
+
+        self.state.mark_dirty()
+
+    def move_point(self, index: int, t: float, value: float):
+        seg = self.state.segment
+        if not seg or seg.locked:
+            return
+
+        p = seg.points[index]
+        p.t = max(0.0, min(1.0, t))
+        p.value = max(0.0, min(1.0, value))
+
+        seg.points.sort(key=lambda p: p.t)
+        self.state.mark_dirty()
+
+    def delete_point(self, index: int):
+        seg = self.state.segment
+        if not seg or seg.locked:
+            return
+
+        if 0 <= index < len(seg.points):
+            del seg.points[index]
+            self.state.mark_dirty()
+
+    # -------------------------------------------------
+    # PRESETS
+    # -------------------------------------------------
+
+    def list_presets(self) -> list[str]:
+        return self.presets.list_names()
+
+    def load_preset(self, name: str):
+        segment = self.presets.get_segment(name)
+        segment.source = KeyframeSource.PRESET
+        self.set_segment(segment)
+
+    def save_preset(self, name: str):
+        if not self.state.segment:
+            return
+        self.presets.save_segment(name, self.state.segment)
+        self.presets.save()
+
+    # -------------------------------------------------
+    # MODIFIERS
+    # -------------------------------------------------
+
+    def clear_modifiers(self):
+        self.modifiers.clear()
+
+    def add_modifier(self, modifier):
+        self.modifiers.add(modifier)
+
+    def apply_modifiers(self):
+        if not self.state.segment:
+            return
+
+        self.modifiers.apply(self.state.segment)
+        self.state.mark_dirty()
+
+    # -------------------------------------------------
+    # RENDER
+    # -------------------------------------------------
+
+    def get_keyframes(self, start_ms: int = 0):
+        return self.state.get_rendered(start_ms)

@@ -1,0 +1,9 @@
+﻿# core/event/selection_key.py
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class EventKey:
+    pattern: int | None
+    row: int | None
+    channel: int

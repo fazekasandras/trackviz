@@ -1,0 +1,53 @@
+﻿# gui/adapters/event_filter_adapter.py
+
+from gui.ui_state.ui_state_model import UIStateModel
+from gui.selection.element_selection import (
+    InstrumentSelection,
+    NoteSelection,
+    VolumeSelection,
+    EffectSelection,
+)
+
+def ui_state_to_event_filter_spec(
+    ui,
+    *,
+    show_implicit_instruments: bool,
+    debug: bool = False
+) -> EventFilterSpec:
+
+    spec = EventFilterSpec()
+
+    # channels
+    spec.channels = set(ui.selected_channels) or None
+
+    # row type
+    spec.row_type = ui.selected_rowtype or None
+
+    # elements
+    for sel in ui.selected_elements or []:
+        if isinstance(sel, InstrumentSelection):
+            spec.instruments.add(sel.instrument_id)
+
+        elif isinstance(sel, NoteSelection):
+            spec.notes.add(sel.note)
+
+        elif isinstance(sel, VolumeSelection):
+            spec.volumes.add(sel.volume)
+
+        elif isinstance(sel, EffectSelection):
+            spec.effects.add((sel.effect, sel.param))
+
+    spec.show_implicit_instruments = show_implicit_instruments
+
+    if debug:
+        print("🔎 FILTER SPEC", {
+            "channels": spec.channels,
+            "row_type": spec.row_type,
+            "instruments": spec.instruments,
+            "notes": spec.notes,
+            "volumes": spec.volumes,
+            "effects": spec.effects,
+            "implicit": spec.show_implicit_instruments,
+        })
+
+    return spec

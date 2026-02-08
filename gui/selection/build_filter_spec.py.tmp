@@ -1,0 +1,16 @@
+﻿# gui/selection/build_filter_spec.py
+
+from core.event.filter_spec import EventFilterSpec
+
+def build_filter_spec(ui_state):
+    return EventFilterSpec(
+        channels=ui_state.selected_channels or None,
+        instruments=(
+            {e.value for e in ui_state.selected_elements if hasattr(e, "value")}
+            if ui_state.selected_elements else None
+        ),
+        notes=None,
+        volumes=None,
+        effects=None,
+        row_type=ui_state.selected_rowtype,
+    )

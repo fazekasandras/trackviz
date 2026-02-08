@@ -1,0 +1,31 @@
+﻿# core/envelope_policy.py
+
+def collect_it_envelopes(track: TrackModel):
+    tick_sec = 60.0 / (track.bpm * track.speed)
+
+    result = []
+
+    for inst in track.instruments:
+        for kind, env in (
+            ("volume", inst.vol_envelope),
+            ("pan", inst.pan_envelope),
+            ("pitch", inst.pitch_envelope),
+        ):
+            if not env or not env.enabled:
+                continue
+
+            result.append({
+                "instrument_id": inst.idx,
+                "instrument": inst.name,
+                "type": kind,
+                "points": [
+                    {
+                        "tick": p.tick,
+                        "value": p.value,
+                        "time_seconds": p.tick * tick_sec
+                    }
+                    for p in env.points
+                ]
+            })
+
+    return result

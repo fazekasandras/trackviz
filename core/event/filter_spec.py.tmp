@@ -1,0 +1,52 @@
+﻿# core/event/filter_spec.py
+from dataclasses import dataclass
+from typing import Optional, Set, Tuple
+from core.event.event_descriptor import EventDescriptor
+
+
+@dataclass
+class EventFilterSpec:
+    channels: Optional[Set[int]] = None
+    instruments: Optional[Set[int]] = None
+    notes: Optional[Set[str]] = None
+    volumes: Optional[Set[int]] = None
+    effects: Optional[Set[Tuple[int, int]]] = None
+    row_type: Optional[str] = None
+
+    def match(self, d: EventDescriptor) -> bool:
+        e = d.event
+
+        # ---- channel ----
+        if self.channels and e.channel not in self.channels:
+            return False
+
+        # ---- instrument ----
+        if self.instruments and d.instrument not in self.instruments:
+            return False
+
+        # ---- note ----
+        if self.notes:
+            if e.note is None or e.note not in self.notes:
+                return False
+
+        # ---- volume ----
+        if self.volumes:
+            if e.volume is None or e.volume not in self.volumes:
+                return False
+
+        # ---- effect ----
+        if self.effects:
+            if e.effect is None or (e.effect, e.param) not in self.effects:
+                return False
+
+        # ---- row type presence ----
+        if self.row_type == "note" and e.note is None:
+            return False
+        if self.row_type == "volume" and e.volume is None:
+            return False
+        if self.row_type == "effect" and e.effect is None:
+            return False
+        if self.row_type == "instrument" and d.instrument is None:
+            return False
+
+        return True

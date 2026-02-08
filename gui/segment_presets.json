@@ -1,0 +1,36 @@
+{
+  "Pulse": [
+    {
+      "ms": 0,
+      "value": 0.0,
+      "interp": "linear"
+    },
+    {
+      "ms": 150,
+      "value": 1.0,
+      "interp": "ease-out"
+    },
+    {
+      "ms": 300,
+      "value": 0.0,
+      "interp": "ease-in"
+    }
+  ],
+  "Kick Bounce": [
+    {
+      "ms": 0,
+      "value": 0.0,
+      "interp": "linear"
+    },
+    {
+      "ms": 80,
+      "value": 1.0,
+      "interp": "ease-out"
+    },
+    {
+      "ms": 200,
+      "value": 0.4,
+      "interp": "ease-in-out"
+    }
+  ]
+}

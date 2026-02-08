@@ -1,0 +1,75 @@
+﻿# core/humanize.py
+
+from core.track_model import Event
+
+NOTE_NAMES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"]
+
+
+def humanize_note(note_value: int | None) -> str | None:
+    """
+    RAW note number -> tracker-style string (C-4)
+    """
+    if note_value is None:
+        return None
+
+    if 1 <= note_value <= 120:
+        octave = (note_value - 1) // 12
+        name = NOTE_NAMES[(note_value - 1) % 12]
+        return f"{name}{octave}"
+
+    return f"RAW_{note_value}"
+
+
+def humanize_volume(vol: int | None) -> int | None:
+    """
+    IT/XM volume column is already mostly human,
+    but this is the hook if later mapping needed.
+    """
+    if vol is None:
+        return None
+    return vol
+
+
+def humanize_effect(effect: int | None, param: int | None) -> str | None:
+    """
+    Effect number + param → tracker command string
+    Example: 0x0F + 0x20 → F20
+    """
+    if effect is None:
+        return None
+
+    cmd = chr(ord('A') + effect) if effect < 26 else f"RAW_{effect}"
+    if param is None:
+        return cmd
+
+    return f"{cmd}{param:02X}"
+
+
+def humanize_event(raw: Event) -> Event:
+    """
+    Convert raw Event → human-friendly Event
+    (note, effect formatting, keep raw values too if needed)
+    """
+
+    note_str = humanize_note(raw.note_value)
+    effect_str = humanize_effect(raw.effect, raw.param)
+
+    return Event(
+        pattern=raw.pattern,
+        row=raw.row,
+        channel=raw.channel,
+
+        # humán mezők
+        note=note_str,
+        volume=humanize_volume(raw.volume),
+        effect=effect_str,
+
+        # nyers megőrzése (nagyon hasznos debug + export miatt)
+        note_value=raw.note_value,
+        instrument=raw.instrument,
+        sample=raw.sample,
+        effect_raw=raw.effect,
+        param=raw.param,
+
+        time_seconds=raw.time_seconds,
+    )

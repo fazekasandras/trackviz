@@ -1,0 +1,64 @@
+﻿# core/track_query.py
+from database.database import TrackTable, ListTrackTable
+
+class TrackQueryService:
+    """
+    GUI → Database lekérdezések
+    """
+
+    def __init__(self, track: TrackTable):
+        self.track = track
+
+    # =====================================================
+    # CHANNEL LISTA
+    # =====================================================
+
+    def get_channels(self) -> list[int]:
+        return sorted(self.track.events_by_channel.keys())
+
+    # =====================================================
+    # ROWTYPE → ELEMENTEK
+    # =====================================================
+
+    def get_rowtype_elements(
+        self,
+        channel: int,
+        rowtype: str,
+        show_implicit: bool
+    ) -> list:
+        """
+        pl. Instrument rowtype → instrument lista
+        """
+        elements = set()
+
+        for eid in self.track.events_by_channel.get(channel, []):
+            ev = self.track.get_event(eid)
+
+            if rowtype == "Instrument":
+                if ev.instrument_raw is not None:
+                    elements.add(ev.instrument_raw)
+                elif show_implicit and ev.imp_instrument_raw is not None:
+                    elements.add(ev.imp_instrument_raw)
+
+            elif rowtype == "Note" and ev.note_human:
+                elements.add(ev.note_human)
+
+            elif rowtype == "Volume" and ev.volume_human is not None:
+                elements.add(ev.volume_human)
+
+        return sorted(elements)
+
+    # =====================================================
+    # LIST TRACK FELTÖLTÉS
+    # =====================================================
+
+    def build_list_track(
+        self,
+        channel: int,
+        rowtype: str
+    ) -> ListTrackTable:
+        return ListTrackTable(
+            track_id=self.track.track_id,
+            list_track_channel=channel,
+            list_track_rowtype=rowtype,
+        )

@@ -1,0 +1,45 @@
+﻿# core/event/event_descriptor.py
+# Event → EventDescriptor → value_getter → Keyframe
+
+from dataclasses import dataclass
+from typing import Optional
+from core.track_model import Event
+
+@dataclass(frozen=True)
+class EventDescriptor:
+    event: Event
+
+    # resolved (effective) instrument
+    instrument: Optional[int]
+
+    # True if instrument was inherited from previous event on channel
+    implicit_instrument: bool
+
+    # optional helpers
+    time_ms: Optional[int] = None
+    pattern: Optional[int] = None
+    row: Optional[int] = None
+
+    # ===============================
+    # DELEGATED PROPERTIES (CRITICAL)
+    # ===============================
+
+    @property
+    def channel(self) -> int:
+        return self.event.channel
+
+    @property
+    def row_type(self) -> Optional[str]:
+        """
+        Canonical row type of this descriptor.
+        """
+        e = self.event
+        if e.note is not None:
+            return "note"
+        if e.volume is not None:
+            return "volume"
+        if e.effect is not None:
+            return "effect"
+        if self.instrument is not None:
+            return "instrument"
+        return None
